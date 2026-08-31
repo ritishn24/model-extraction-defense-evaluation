@@ -338,7 +338,8 @@ python compare_seeds.py        # compare the two seeds run for run
 | `security_utility_tradeoff.png` | `make_utility_figs.py`, from the re-measured utility cost |
 | `learning_curve.png` | `make_learning_curve.py` |
 | `Architecture.png`, `architecture.mmd` | Pipeline diagram and its Mermaid source |
-| `blackbox.mmd`, `resnet50.mmd`, `resnet50.png` | Threat-model and transfer-learning diagram sources |
+| `Black box .png`, `blackbox.mmd` | Threat-model diagram and its Mermaid source |
+| `resnet50.png`, `resnet50.mmd` | Transfer-learning diagram and its Mermaid source |
 | `overview.mmd`, `overview_fig21.png` | Study overview diagram and its Mermaid source |
 | `cifar10_dataset.png` | Sample images from the dataset |
 
