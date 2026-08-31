@@ -59,3 +59,33 @@ htmlcov/
 coverage.xml
 nosetests.xml
 .hypothesis/
+
+# Report-editing scripts (docx manipulation, not part of the pipeline)
+report_edit_scripts/
+# Word lock/owner files
+~$*.docx
+
+# ── Dissertation document itself (keep OFF the public repo) ──
+*.docx
+~$*
+
+# ── Superseded project documentation (replaced by README.md + PROVENANCE.md) ──
+PROJECT_DOCUMENTATION.md
+
+# ── Private session notes ──
+HANDOFF.md
+
+# ── Review / proofing artefacts ──
+_review.pdf
+_review_pages/
+
+# ── Report screenshots (Appendix C assets; regenerate by running the dashboard) ──
+dashboard_*.png
+
+# ── IDE agent configuration ──
+.kiro/
+
+# ── Superseded figure generators (their outputs are not used in the dissertation) ──
+make_concept_figs.py
+make_pipeline_diagram.py
+make_result_charts.py

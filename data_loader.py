@@ -6,8 +6,6 @@ CIFAR-10 data loading and preprocessing pipeline.
 Provides train / test DataLoaders with transforms suitable for
 ImageNet-pretrained models (resize to 224x224, ImageNet normalisation).
 
-Author  : MSc Advanced Computer Science (Data Analytics) Dissertation
-Python  : 3.9.25 (strict – no 3.10+ features)
 """
 
 import logging

@@ -16,9 +16,6 @@ Two substitute architectures:
 
 All training uses automatic mixed precision (AMP) for RTX 4070.
 
-Author  : MSc Advanced Computer Science (Data Analytics) Dissertation
-Python  : 3.9.25 (strict – no 3.10+ features)
-GPU     : RTX 4070 / CUDA 12.1
 """
 
 import logging

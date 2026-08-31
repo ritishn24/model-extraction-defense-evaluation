@@ -1,0 +1,15 @@
+seed,attack,defense,budget,substitute_arch,victim_arch,victim_accuracy,substitute_accuracy,fidelity,protection_score,utility_cost,vector_l1,vector_kl,query_efficiency,attack_roi,defense_latency_ms,meta_attack,meta_queries_used,meta_query_time_s,meta_rounds,meta_train_time_s
+43,knockoff_nets,none,5000,mobilenetv3_small,resnet50,82.61,68.48,70.44,0.171,0.0,0.0,0.0,14.088,0.013696,0.0,knockoff_nets,5000,64.67,,381.21
+43,knockoff_nets,adaptive_aggressive,5000,mobilenetv3_small,resnet50,82.61,61.25,62.83,0.2586,0.0,0.1312,0.1454,12.566,0.01225,0.049,knockoff_nets,5000,62.68,,348.02
+43,knockoff_nets,poison_0.30,5000,mobilenetv3_small,resnet50,82.61,53.12,54.66,0.357,21.94,0.506,1.948,10.932,0.010624,0.062,knockoff_nets,5000,62.66,,371.92
+43,knockoff_nets,poison_0.50,5000,mobilenetv3_small,resnet50,82.61,43.5,43.83,0.4734,36.36,0.8261,3.2047,8.766,0.0087,0.066,knockoff_nets,5000,63.19,,351.32
+43,knockoff_nets,throttle_1000,5000,mobilenetv3_small,resnet50,82.61,36.09,37.42,0.5631,0.0,0.0,0.0,7.484,0.007218,0.015,knockoff_nets,5000,62.66,,355.55
+43,knockoff_nets,throttle_500,5000,mobilenetv3_small,resnet50,82.61,24.45,25.6,0.704,0.0,0.0,0.0,5.12,0.00489,0.021,knockoff_nets,5000,62.84,,360.18
+43,knockoff_nets,throttle_250,5000,mobilenetv3_small,resnet50,82.61,16.77,17.22,0.797,0.0,0.0,0.0,3.444,0.003354,0.008,knockoff_nets,5000,62.53,,350.14
+43,active_learning,none,5000,mobilenetv3_small,resnet50,82.61,68.96,71.77,0.1652,0.0,0.0,0.0,14.354,0.013792,0.0,active_learning,5000,187.81,5.0,765.31
+43,active_learning,adaptive_aggressive,5000,mobilenetv3_small,resnet50,82.61,63.33,65.36,0.2334,0.0,0.1308,0.1453,13.072,0.012666,0.046,active_learning,5000,185.28,5.0,757.84
+43,active_learning,poison_0.30,5000,mobilenetv3_small,resnet50,82.61,51.65,53.31,0.3748,21.58,0.5009,1.9391,10.662,0.01033,0.055,active_learning,5000,186.17,5.0,861.31
+43,active_learning,poison_0.50,5000,mobilenetv3_small,resnet50,82.61,37.84,38.9,0.5419,35.95,0.8446,3.2606,7.78,0.007568,0.06,active_learning,5000,187.76,5.0,837.37
+43,active_learning,throttle_1000,5000,mobilenetv3_small,resnet50,82.61,30.16,31.41,0.6349,0.0,0.0,0.0,6.282,0.006032,0.011,active_learning,5000,186.4,5.0,818.17
+43,active_learning,throttle_500,5000,mobilenetv3_small,resnet50,82.61,25.61,27.38,0.69,0.0,0.0,0.0,5.476,0.005122,0.019,active_learning,5000,186.78,5.0,802.92
+43,active_learning,throttle_250,5000,mobilenetv3_small,resnet50,82.61,18.09,18.15,0.781,0.0,0.0,0.0,3.63,0.003618,0.009,active_learning,5000,187.78,5.0,886.22

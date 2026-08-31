@@ -16,8 +16,6 @@ Metrics computed for every (attack × defense × budget) combination:
   • attack_roi         – substitute_accuracy / query_budget
   • defense_latency_ms – wall-clock overhead of the defense function
 
-Author  : MSc Advanced Computer Science (Data Analytics) Dissertation
-Python  : 3.9.25 (strict – no 3.10+ features)
 """
 
 import csv
@@ -132,20 +130,27 @@ def compute_defended_accuracy(
 ) -> float:
     """Top-1 accuracy of the *defended* victim as seen by a legitimate user.
 
-    Uses the cached clean victim probabilities (``victim_probs``) and replays
-    the defense over them batch-by-batch in test-loader order — identical to
-    querying the live victim, but with no victim forward passes. This is what
-    makes ``utility_cost`` a real measured quantity. Stateful defenses are
-    reset before and after so the measurement does not leak counter state.
+    Utility cost measures the experience of a *typical legitimate client*,
+    which is a LOW-VOLUME user — one making far fewer queries than an
+    extraction attacker. This matters for stateful defences: a query-throttle
+    only degrades responses once a single client exceeds its cap, so a normal
+    low-volume client never triggers it and pays zero cost. To model this
+    correctly the defence counter is reset per batch, so each batch is treated
+    as an independent low-volume client rather than one client issuing the
+    entire 10,000-image test set in a single session (which would spuriously
+    drive a throttle far past its cap and fabricate a large utility cost).
+
+    For the stateless output-perturbation defences (prediction poisoning,
+    bounded noise) the per-batch reset has no effect: every query is corrupted
+    independently, so the flipped-top-1 rate — and therefore the measured
+    utility cost — is real. Shuffling 30-50% of the probability vector flips
+    the top-1 class often enough to impose a genuine, non-zero accuracy cost.
 
     Returns
     -------
     float
         Defended accuracy in percent (0-100).
     """
-    if defense_fn is not None and hasattr(defense_fn, "reset"):
-        defense_fn.reset()
-
     correct = 0
     total = 0
     offset = 0
@@ -153,6 +158,9 @@ def compute_defended_accuracy(
         bs = labels.size(0)
         batch = victim_probs[offset:offset + bs].clone()
         offset += bs
+        # Treat each batch as an independent low-volume legitimate client.
+        if defense_fn is not None and hasattr(defense_fn, "reset"):
+            defense_fn.reset()
         if defense_fn is not None:
             batch = defense_fn(batch)
         preds = batch.argmax(dim=1)
@@ -163,6 +171,42 @@ def compute_defended_accuracy(
         defense_fn.reset()
 
     return 100.0 * correct / total if total > 0 else 0.0
+
+
+@torch.no_grad()
+def compute_vector_distortion(
+    victim_probs: torch.Tensor,
+    data_loader: DataLoader,
+    defense_fn: Optional[object] = None,
+) -> "tuple":
+    """Distortion of the *probability vector* for a full-vector consumer.
+
+    Even when a defence preserves the top-1 label, it can badly corrupt the
+    probability values that confidence-consuming clients rely on. This returns
+    ``(mean_L1, mean_KL)`` between the clean and defended vectors, averaged over
+    the test set. Throttling under the cap returns the clean vector unchanged,
+    so both are ~0; poisoning and noise produce non-zero distortion.
+    """
+    if defense_fn is None:
+        return 0.0, 0.0
+    l1_sum = 0.0
+    kl_sum = 0.0
+    total = 0
+    offset = 0
+    for _, labels in data_loader:
+        bs = labels.size(0)
+        clean = victim_probs[offset:offset + bs].clone()
+        offset += bs
+        if hasattr(defense_fn, "reset"):
+            defense_fn.reset()
+        defended = defense_fn(clean.clone())
+        l1_sum += (clean - defended).abs().sum(dim=1).sum().item()
+        kl_sum += (clean * (clean.clamp_min(1e-9).log()
+                            - defended.clamp_min(1e-9).log())).sum(dim=1).sum().item()
+        total += bs
+    if hasattr(defense_fn, "reset"):
+        defense_fn.reset()
+    return (l1_sum / total, kl_sum / total) if total > 0 else (0.0, 0.0)
 
 
 @torch.no_grad()
@@ -236,11 +280,16 @@ def compute_all_metrics(
     protection = 1.0 - (sub_acc / victim_acc) if victim_acc > 0 else 1.0
     protection = max(0.0, min(1.0, protection))
 
-    # Utility cost = accuracy a legitimate user loses because of the defense,
-    # replayed over the cached clean victim outputs.
+    # Utility cost = top-1 accuracy a legitimate (low-volume) user loses
+    # because of the defense, replayed over the cached clean victim outputs.
+    # Vector distortion (L1/KL) captures the separate cost borne by full-vector
+    # consumers even when the top-1 label is preserved.
+    vec_l1 = 0.0
+    vec_kl = 0.0
     if defense_fn is not None and victim_acc_baseline is not None:
         defended_acc = compute_defended_accuracy(victim_test_probs, test_loader, defense_fn)
         utility_cost = max(0.0, victim_acc_baseline - defended_acc)
+        vec_l1, vec_kl = compute_vector_distortion(victim_test_probs, test_loader, defense_fn)
     else:
         utility_cost = 0.0
 
@@ -256,6 +305,8 @@ def compute_all_metrics(
         "fidelity": round(fidelity, 2),
         "protection_score": round(protection, 4),
         "utility_cost": round(utility_cost, 2),
+        "vector_l1": round(vec_l1, 4),
+        "vector_kl": round(vec_kl, 4),
         "query_efficiency": round(query_eff, 4),
         "attack_roi": round(attack_roi, 6),
         "defense_latency_ms": latency_ms,
@@ -277,7 +328,8 @@ def save_results_csv(rows: List[Dict], filename: str = "experiment_results.csv")
     fixed_cols = [
         "attack", "defense", "budget", "substitute_arch", "victim_arch",
         "victim_accuracy", "substitute_accuracy", "fidelity", "protection_score",
-        "utility_cost", "query_efficiency", "attack_roi", "defense_latency_ms",
+        "utility_cost", "vector_l1", "vector_kl", "query_efficiency", "attack_roi",
+        "defense_latency_ms",
     ]
     meta_cols = sorted([k for k in all_keys if k.startswith("meta_")])
     fieldnames = [c for c in fixed_cols if c in all_keys] + meta_cols

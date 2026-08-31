@@ -1,12 +1,25 @@
 # ============================================================
 # Threat-Aware Analysis of Model Extraction Attacks
 # MSc Dissertation - Requirements
-# Python 3.9.25 | CUDA 12.1 | RTX 4070
+# ============================================================
+# The pins below are the versions the reported experiments were run with.
+# The runs were executed on Apple Silicon through the MPS backend, not on the
+# CUDA GPU originally planned, so mixed precision was inactive throughout
+# (utils.py enables autocast only when CUDA is available).
+#
+# A later PyTorch reproduces the same defence rankings and the same conclusions.
+# Individual figures shift in the second decimal place: the saved victim
+# checkpoint scores 82.65% under these pins and 82.61% under torch 2.10.0, a
+# difference of 4 images in 10,000. See Section 3.2.9 of the dissertation and
+# the note in PROVENANCE.md.
 # ============================================================
 
 # ----- Deep Learning Core -----
-# Install PyTorch separately first:
-#   pip install torch==2.1.0 torchvision==0.16.0 --index-url https://download.pytorch.org/whl/cu121
+# Install PyTorch separately first, choosing the build for your machine:
+#   CUDA 12.1:
+#     pip install torch==2.1.0 torchvision==0.16.0 --index-url https://download.pytorch.org/whl/cu121
+#   macOS (Apple Silicon, MPS) or CPU, which is what the reported runs used:
+#     pip install torch==2.1.0 torchvision==0.16.0
 torch==2.1.0
 torchvision==0.16.0
 

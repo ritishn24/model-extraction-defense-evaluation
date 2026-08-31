@@ -1,0 +1,132 @@
+%% Figure 2.1  Overview of the study
+%% Source for experiments/charts/overview_fig21.png
+%% Render at https://mermaid.live and export as PNG.
+%% -
+%% This source-controlled diagram supersedes an earlier illustration of the same
+%% figure for which no source existed.
+%% -
+%% Scope: this is an overview of THIS study only, not of model extraction in
+%% general. It shows the three components named in the caption and nothing the
+%% project does not do. In particular there is no adversarial-example stage:
+%% the substitute is measured, never used to attack the victim.
+%% -
+%% Every claim is verified against the report and the code:
+%%   60,000 / 32x32 / ten classes / 6,000 per class / 50,000 + 10,000 split
+%%                            Section 3.2.1 and data_loader.py
+%%   frozen backbone          victim.py: requires_grad = False on all params,
+%%                            only model.fc replaced
+%%   ~23.5M frozen / ~20k trainable
+%%                            Section 3.2.3
+%%   82.65% top-1             Section 4.2, Table 4.1 (10,000 test images)
+%%   Level-1 synthetic noise  threat_model.py: torch.randn(...).clamp(-2.0, 2.0)
+%%   Level-2 from test split  threat_model.py: built from test_dataset
+%%   probabilities only, ground-truth labels never returned
+%%                            threat_model.py: "for images, _ in pbar"
+%%   budgets 1,000 and 5,000  Section 3.2.4 (a 10,000 tier was defined but
+%%                            dropped, see Section 3.2.8)
+%%   defence applied to the victim output before the attacker sees it
+%%                            threat_model.py: probs = defense_fn(probs)
+%%   three defence families   defenses.py get_all_defenses()
+%%   fidelity / protection score / utility cost
+%%                            evaluate.py metrics dict, Sections 3.3 and 5.2
+%% -
+%% Keep each <br/> line short. Mermaid re-wraps any line wider than about
+%% 200px, which produces ragged labels.
+%% -
+%% Note: avoid HTML entities in labels. Mermaid escapes the ampersand, so
+%% "&#8209;" renders literally as "&-". Plain text with <br/>, <b>, <i> only.
+%% -
+%% Note: mermaid v11 does not strip a comment line that is exactly "%%" with no
+%% text after it. It swallows the newline instead, so the bare markers pile up
+%% onto the next line and parsing fails with "Parse error on line 1: %%%%flow".
+%% Use "%% -" for separator lines, never a bare "%%".
+%% -
+%% The init block below pins the light theme and black label text so the export
+%% is correct even if mermaid.live is left in dark mode. Without it the subgraph
+%% titles render in white and vanish on the printed page.
+
+%%{init: {"theme": "base", "themeVariables": {
+  "background": "#ffffff",
+  "primaryColor": "#ffffff",
+  "primaryTextColor": "#000000",
+  "primaryBorderColor": "#333333",
+  "textColor": "#000000",
+  "titleColor": "#000000",
+  "nodeTextColor": "#000000",
+  "lineColor": "#444444",
+  "edgeLabelBackground": "#ffffff",
+  "clusterBkg": "#ffffff",
+  "clusterBorder": "#333333",
+  "fontFamily": "Arial, Helvetica, sans-serif",
+  "fontSize": "15px"
+}}}%%
+
+flowchart LR
+
+    subgraph S1["<b>1. Dataset</b>"]
+        direction TB
+        D["<b>CIFAR-10</b><br/>60,000 colour images<br/>32x32 pixels<br/>ten balanced classes<br/>6,000 images per class"]
+        TR["<b>50,000 training images</b>"]
+        TE["<b>10,000 test images</b><br/>held out from training"]
+        D --> TR
+        D --> TE
+    end
+
+    subgraph S2["<b>2. Victim: ResNet-50 by transfer learning</b>"]
+        direction TB
+        BB["<b>Pretrained ResNet-50</b><br/><b>backbone</b><br/>ImageNet weights, FROZEN<br/>~23.5M parameters<br/>not trained here"]
+        HD["<b>New classifier head</b><br/>TRAINABLE<br/>~20k parameters"]
+        ACC["<b>Victim model</b><br/>82.65% top-1 accuracy<br/>on the 10,000 test images"]
+        BB --> HD
+        HD --> ACC
+    end
+
+    subgraph S3["<b>3. Black-box extraction threat model</b>"]
+        direction TB
+        Q1["<b>Level-1 attacker</b><br/>no domain knowledge<br/>synthetic noise queries<br/>(Random Query attack)"]
+        Q2["<b>Level-2 attacker</b><br/>in-domain images from<br/>the CIFAR-10 test split<br/>(disjoint from the 50,000<br/>training images)<br/>(Knockoff Nets,<br/>Active Learning)"]
+        API["<b>Black-box query interface</b><br/>images in, probabilities out<br/>no weights, gradients,<br/>architecture, training data<br/>no ground-truth labels<br/>query budget enforced<br/>(1,000 and 5,000)"]
+        DEF["<b>Defence</b><br/>applied to victim outputs<br/><i>before</i> the attacker<br/>sees them<br/>throttling, prediction<br/>poisoning, adaptive noise"]
+        PV["<b>Probability vector only</b><br/>ten numbers per query<br/>e.g. cat 0.87"]
+        SUB["<b>Substitute model</b><br/>trained by distillation on<br/>the collected image and<br/>probability pairs"]
+        Q1 --> API
+        Q2 --> API
+        API --> PV
+        PV --> SUB
+    end
+
+    OUT["<b>What the study compares</b><br/><b>fidelity</b><br/>how close the substitute<br/>gets to the victim<br/><b>protection score</b><br/>how much of that each<br/>defence removes<br/><b>utility cost</b><br/>what it costs honest users"]
+
+    TR -- "training set;<br/>only the head is updated" --> BB
+    ACC -- "exposed only<br/>as a service" --> API
+    DEF ==> API
+    SUB --> OUT
+
+%% Edge numbering, in declaration order:
+%%   0 D->TR      1 D->TE     2 BB->HD    3 HD->ACC
+%%   4 Q1->API    5 Q2->API   6 API->PV   7 PV->SUB
+%%   8 TR->BB     9 ACC->API 10 DEF->API 11 SUB->OUT
+
+    classDef data      fill:#dae3f3,stroke:#2e5c8a,stroke-width:2px,color:#000
+    classDef frozen    fill:#e8e8e8,stroke:#2e5c8a,stroke-width:2px,color:#000
+    classDef trainable fill:#ffe699,stroke:#bf9000,stroke-width:2px,color:#000
+    classDef victim    fill:#fbe5d6,stroke:#c55a11,stroke-width:2px,color:#000
+    classDef api       fill:#fff2cc,stroke:#bf9000,stroke-width:2px,color:#000
+    classDef defence   fill:#fdecea,stroke:#c00000,stroke-width:2px,color:#000
+    classDef attack    fill:#e2efda,stroke:#548235,stroke-width:2px,color:#000
+    classDef sub       fill:#e9d9f2,stroke:#7030a0,stroke-width:2px,color:#000
+
+    class D,TR,TE data
+    class BB frozen
+    class HD trainable
+    class ACC victim
+    class API,PV api
+    class DEF defence
+    class Q1,Q2 attack
+    class SUB,OUT sub
+
+    style S1 fill:#f4f8fd,stroke:#2e5c8a,stroke-width:2px
+    style S2 fill:#fdf5f0,stroke:#c55a11,stroke-width:2px
+    style S3 fill:#f5f9f2,stroke:#548235,stroke-width:2px
+
+    linkStyle 10 stroke:#c00000,stroke-width:3px

@@ -1,0 +1,66 @@
+%% Figure 3.1  End-to-end experimental pipeline
+%% Source for experiments/charts/Architecture.png
+%% Render at https://mermaid.live and export as PNG.
+%% -
+%% Every claim below is verified against the code:
+%%   frozen backbone            victim.py  (requires_grad = False on all params,
+%%                              only model.fc replaced)
+%%   Level-1 synthetic noise    threat_model.py  torch.randn(...).clamp(-2.0, 2.0)
+%%   Level-2 from test split    threat_model.py  built from test_dataset
+%%   defence applied by the     threat_model.py  probs = defense_fn(probs)
+%%     query executor            inside QueryExecutor.execute()
+%%   labels never returned      threat_model.py  "for images, _ in pbar"
+%%   5 rounds                   attack.py  rounds: int = 5
+%%   ten metrics                evaluate.py  metrics dict
+%% -
+%% Note: avoid HTML entities in labels. Mermaid escapes the ampersand, so
+%% "&#8209;" renders literally as "&-". Plain text with <br/>, <b>, <i> only.
+
+flowchart TD
+
+    DATA["<b>CIFAR-10 dataset</b><br/>(data_loader.py)"]
+
+    VICTIM["<b>Victim model</b><br/>ResNet-50, transfer learning<br/>(frozen backbone, trained head)<br/>82.65% acc., victim.py"]
+
+    POOL["<b>Attacker query set</b><br/>(threat_model.py)<br/>Level-1: synthetic noise images<br/>Level-2: in-domain images, drawn from<br/>the CIFAR-10 test split<br/>(disjoint from the 50,000 training images)"]
+
+    DEF["<i>applied to victim outputs<br/>before the attacker sees them</i><br/><br/><b>Defence hook</b> (defenses.py)<br/>invoked by the query executor<br/>in threat_model.py"]
+
+    API["<b>Black-box query interface</b><br/>VictimModel.query(images) returns probabilities<br/>(no weights, gradients or features exposed;<br/>ground-truth labels never returned;<br/>threat_model.py enforces the query budget)"]
+
+    A1["<b>Random Query attack</b><br/>(Level-1: noise queries)"]
+    A2["<b>Knockoff Nets attack</b><br/>(Level-2: in-domain queries)"]
+    A3["<b>Active Learning attack</b><br/>(Level-2: uncertainty sampling,<br/>5 rounds)"]
+
+    SUB["<b>Substitute training via<br/>knowledge distillation</b><br/>(SmallCNN or<br/>MobileNetV3-Small)<br/>attack.py"]
+
+    EVAL["<b>Evaluation harness</b> (evaluate.py)<br/>victim accuracy, substitute accuracy, fidelity,<br/>protection score, utility cost,<br/>vector L1, vector KL,<br/>query efficiency, attack ROI, defence latency<br/>written to CSV and charts"]
+
+    DATA --> VICTIM
+    DATA -. "test split reused as the<br/>Level-2 query pool" .-> POOL
+    VICTIM --> API
+    POOL --> API
+    DEF ==> API
+    API --> A1
+    API --> A2
+    API --> A3
+    A1 --> SUB
+    A2 --> SUB
+    A3 --> SUB
+    SUB --> EVAL
+
+    classDef data    fill:#dae3f3,stroke:#2e5c8a,stroke-width:2px,color:#000
+    classDef victim  fill:#fbe5d6,stroke:#c55a11,stroke-width:2px,color:#000
+    classDef defence fill:#fdecea,stroke:#c00000,stroke-width:2px,color:#000
+    classDef api     fill:#fff2cc,stroke:#bf9000,stroke-width:2px,color:#000
+    classDef attack  fill:#e2efda,stroke:#548235,stroke-width:2px,color:#000
+    classDef sub     fill:#e9d9f2,stroke:#7030a0,stroke-width:2px,color:#000
+
+    class DATA,POOL,EVAL data
+    class VICTIM victim
+    class DEF defence
+    class API api
+    class A1,A2,A3 attack
+    class SUB sub
+
+    linkStyle 4 stroke:#c00000,stroke-width:3px

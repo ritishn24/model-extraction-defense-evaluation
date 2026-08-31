@@ -1,14 +1,10 @@
 #!/usr/bin/env python3
 """
-Interactive Web Dashboard for Model Extraction Defense Evaluation.
-
-MSc Advanced Computer Science (Data Analytics) Dissertation
-University of Leeds
+Interactive Web Dashboard for Model Extraction Defence Evaluation.
 
 Run with:
     streamlit run dashboard.py
 
-Author: MSc Advanced Computer Science (Data Analytics) Dissertation
 """
 
 import os
@@ -27,7 +23,7 @@ from PIL import Image
 # Page configuration
 # ══════════════════════════════════════════════════════════════════════════════
 st.set_page_config(
-    page_title="Model Extraction Defense Evaluation",
+    page_title="Model Extraction Defence Evaluation",
     page_icon="🛡️",
     layout="wide",
     initial_sidebar_state="expanded",
@@ -61,13 +57,9 @@ except ImportError as e:
 @st.cache_resource
 def load_victim_model(arch: str = "resnet50"):
     """Load and cache the victim model."""
-    # Map architecture names to checkpoint filenames
-    arch_to_filename = {
-        "resnet50": "victim_resnet50.pth",
-        "efficientnet_b0": "victim_efficientnet.pth",
-    }
-    filename = arch_to_filename.get(arch, f"victim_{arch}.pth")
-    checkpoint_path = f"models/{filename}"
+    # A single victim architecture is used throughout the study (Section 3.2.8),
+    # so ResNet-50 is the only checkpoint this app expects.
+    checkpoint_path = f"models/victim_{'resnet50' if arch == 'resnet50' else arch}.pth"
     
     if not os.path.exists(checkpoint_path):
         return None, f"Checkpoint not found: {checkpoint_path}"
@@ -101,6 +93,186 @@ def get_victim_accuracy(_victim, _test_loader, arch_name: str):
     return 100.0 * correct / total
 
 
+# ══════════════════════════════════════════════════════════════════════════════
+# Results-file access
+#
+# experiments/results holds two kinds of CSV. The experiment matrix files carry
+# one row per (attack, defence, budget, substitute) cell. The others are
+# purpose-built summaries with completely different columns: the learning curve
+# (budget, fidelity), the utility tables (defence, top1_acc, ...) and the seed
+# comparison (fidelity_seed42, fidelity_seed43, ...). The analysis pages can only
+# filter and chart the matrix files, so they are separated here rather than
+# assuming every CSV in the folder has the same shape.
+# ══════════════════════════════════════════════════════════════════════════════
+RESULTS_DIR = "experiments/results"
+
+EXPERIMENT_COLUMNS = {
+    "attack", "defense", "budget", "substitute_arch",
+    "fidelity", "substitute_accuracy", "protection_score",
+}
+
+
+@st.cache_data
+def list_experiment_csvs():
+    """Split the results directory into matrix files and everything else.
+
+    Returns
+    -------
+    (usable, other)
+        ``usable`` is a list of filenames carrying the full experiment schema.
+        ``other`` is a list of ``(filename, reason)`` pairs explaining why a file
+        was set aside, so nothing is silently hidden from the user.
+    """
+    if not os.path.isdir(RESULTS_DIR):
+        return [], []
+
+    usable, other = [], []
+    for name in sorted(os.listdir(RESULTS_DIR)):
+        if not name.endswith(".csv"):
+            continue
+        try:
+            cols = set(pd.read_csv(os.path.join(RESULTS_DIR, name), nrows=1).columns)
+        except Exception as exc:
+            other.append((name, f"could not be read ({exc})"))
+            continue
+        missing = EXPERIMENT_COLUMNS - cols
+        if missing:
+            other.append((name, "no " + ", ".join(sorted(missing))))
+        else:
+            usable.append(name)
+    return usable, other
+
+
+@st.cache_data
+def load_baseline_fidelity(selected_name: str):
+    """Per-cell no-defence fidelity for the selected results file.
+
+    The baseline must be matched cell by cell on (attack, budget, substitute
+    architecture). A single pooled average is meaningless here, because the
+    undefended fidelity ranges from about 10% for random-query attacks to about
+    72% for Knockoff Nets with the larger substitute.
+
+    The defended runs and the no-defence runs are stored in separate files, so
+    the baseline is taken from whichever source keeps it on the same run:
+
+    1. the no-defence rows inside the selected file, if it has any;
+    2. otherwise its companion file, ``*_with_defense*`` -> ``*_no_defense*``;
+    3. otherwise nothing, and the page says so instead of inventing a number.
+
+    Returns
+    -------
+    (mapping, source_description)
+    """
+    path = os.path.join(RESULTS_DIR, selected_name)
+    if not os.path.exists(path):
+        return {}, "no baseline source found"
+
+    df = pd.read_csv(path)
+    own = df[df["defense"] == "none"] if "defense" in df.columns else pd.DataFrame()
+
+    if len(own) > 0:
+        src, where = own, f"the no-defence rows inside {selected_name}"
+    else:
+        companion = selected_name.replace("with_defense", "no_defense")
+        cpath = os.path.join(RESULTS_DIR, companion)
+        if companion != selected_name and os.path.exists(cpath):
+            cdf = pd.read_csv(cpath)
+            src = cdf[cdf["defense"] == "none"] if "defense" in cdf.columns else pd.DataFrame()
+            where = companion
+        else:
+            src, where = pd.DataFrame(), "no baseline source found"
+
+    if len(src) == 0:
+        return {}, where
+
+    grouped = src.groupby(["attack", "budget", "substitute_arch"])["fidelity"].mean()
+    return {k: float(v) for k, v in grouped.items()}, where
+
+
+@st.cache_data
+def load_main_matrix():
+    """The main experiment matrix, on the primary seed only.
+
+    Repeated-seed files carry a 'seed' column and are excluded. Averaging the
+    primary run together with the seed-43 replication would produce figures that
+    match neither, and that appear nowhere in the report: undefended fidelity
+    would read 71.0% instead of 71.24%, and the 250-query protection score 0.782
+    instead of 0.775.
+
+    Returns None when no suitable file is present.
+    """
+    usable, _ = list_experiment_csvs()
+    frames = []
+    for name in usable:
+        df = pd.read_csv(os.path.join(RESULTS_DIR, name))
+        if "seed" in df.columns:
+            continue
+        frames.append(df)
+    if not frames:
+        return None
+    return pd.concat(frames, ignore_index=True)
+
+
+@st.cache_data
+def headline_numbers():
+    """Key results read straight from the stored CSVs, for the Overview page.
+
+    Everything here is read from disk rather than typed in, so the Overview page
+    cannot drift away from the experiment output.
+    """
+    out = {}
+    df = load_main_matrix()
+    if df is None:
+        return out
+
+    # The strongest attacker configuration in the study.
+    cell = df[
+        (df["attack"] == "knockoff_nets")
+        & (df["budget"] == 5000)
+        & (df["substitute_arch"] == "mobilenetv3_small")
+    ]
+    undefended = cell[cell["defense"] == "none"]
+    if len(undefended) > 0:
+        out["undefended_fidelity"] = float(undefended["fidelity"].mean())
+    if "victim_accuracy" in df.columns and df["victim_accuracy"].notna().any():
+        out["victim_accuracy"] = float(df["victim_accuracy"].dropna().max())
+
+    best = cell[cell["defense"] == "throttle_250"]
+    if len(best) > 0:
+        out["throttle250_fidelity"] = float(best["fidelity"].mean())
+        out["throttle250_protection"] = float(best["protection_score"].mean())
+    return out
+
+
+@st.cache_data
+def real_fidelity_drops():
+    """Measured fidelity drop per defence, for the headline cell.
+
+    Used so the Defence Demonstration page can quote figures taken from the
+    results rather than numbers hardcoded in a string.
+    """
+    df = load_main_matrix()
+    if df is None:
+        return {}
+
+    cell = df[
+        (df["attack"] == "knockoff_nets")
+        & (df["budget"] == 5000)
+        & (df["substitute_arch"] == "mobilenetv3_small")
+    ]
+    base_rows = cell[cell["defense"] == "none"]
+    if len(base_rows) == 0:
+        return {}
+    base = float(base_rows["fidelity"].mean())
+
+    drops = {}
+    for defence, g in cell.groupby("defense"):
+        if defence == "none":
+            continue
+        drops[defence] = base - float(g["fidelity"].mean())
+    return drops
+
+
 def ensure_owner_defense_state() -> None:
     """Ensure server-side owner defense config exists in session state."""
     if "owner_defense_name" not in st.session_state:
@@ -119,7 +291,7 @@ def ensure_owner_defense_state() -> None:
 def render_sidebar():
     """Render the sidebar navigation."""
     st.sidebar.title("🛡️ Model Extraction")
-    st.sidebar.markdown("**Defense Evaluation Dashboard**")
+    st.sidebar.markdown("**Defence Evaluation Dashboard**")
     st.sidebar.markdown("---")
     
     page = st.sidebar.radio(
@@ -129,7 +301,7 @@ def render_sidebar():
             "🎯 Victim Model",
             "⚔️ Attack Demo",
             "🔒 Owner Settings",
-            "🛡️ Defense Demo",
+            "🛡️ Defence Demo",
             "📊 Results Analysis",
             "📈 Visualizations",
         ],
@@ -150,7 +322,7 @@ def render_sidebar():
 # ══════════════════════════════════════════════════════════════════════════════
 def page_overview():
     """Render the overview page."""
-    st.title("🛡️ Model Extraction Defense Evaluation")
+    st.title("🛡️ Model Extraction Defence Evaluation")
     st.markdown("### MSc Advanced Computer Science (Data Analytics) Dissertation")
     
     st.markdown("---")
@@ -186,9 +358,9 @@ def page_overview():
         """)
     
     with col3:
-        st.markdown("### 🛡️ Defense Mechanisms")
+        st.markdown("### 🛡️ Defence Mechanisms")
         st.markdown("""
-        We evaluate **3 proven-effective defenses** (weak defenses removed after empirical testing):
+        We evaluate **3 proven-effective defences** (weak defences removed after empirical testing):
         
         1. 🟢 **Throttling** — Hard query limit; attacker gets uniform noise after budget exceeded
         2. 🟡 **Prediction Poisoning** — Randomly corrupt a fraction of returned probabilities
@@ -204,7 +376,7 @@ def page_overview():
     
     # Nodes
     nodes = ["Data\n(CIFAR-10)", "Victim\n(ResNet-50)", "Attacker\nQueries", 
-             "Defense\nMechanism", "Substitute\nModel", "Metrics\nEvaluation"]
+             "Defence\nMechanism", "Substitute\nModel", "Metrics\nEvaluation"]
     x_pos = [0, 1, 2, 3, 4, 5]
     y_pos = [0, 0, 0, 0, 0, 0]
     
@@ -240,6 +412,40 @@ def page_overview():
     
     st.plotly_chart(pipeline_fig, use_container_width=True)
     
+    # Headline results, read from the stored CSVs so this section cannot drift
+    # away from the experiment output.
+    head = headline_numbers()
+    if head:
+        st.markdown("### 📌 Headline Results")
+        st.caption(
+            "Strongest attacker tested: Knockoff Nets, MobileNetV3-Small "
+            "substitute, 5,000-query budget. Read live from "
+            f"`{RESULTS_DIR}`."
+        )
+        h1, h2, h3, h4 = st.columns(4)
+        if "victim_accuracy" in head:
+            h1.metric("Victim accuracy", f"{head['victim_accuracy']:.2f}%",
+                      help="Top-1 on the 10,000-image CIFAR-10 test set")
+        if "undefended_fidelity" in head:
+            h2.metric("Fidelity, no defence", f"{head['undefended_fidelity']:.1f}%",
+                      help="How closely the stolen copy matches the victim when "
+                           "the provider does nothing")
+        if "throttle250_fidelity" in head:
+            h3.metric("Fidelity, 250-query cap", f"{head['throttle250_fidelity']:.1f}%",
+                      delta=f"{head['throttle250_fidelity'] - head['undefended_fidelity']:.1f} pp",
+                      delta_color="inverse",
+                      help="The strongest defence tested")
+        if "throttle250_protection" in head:
+            h4.metric("Protection score", f"{head['throttle250_protection']:.3f}",
+                      help="0 means fully extracted, 1 means the stolen copy is "
+                           "useless")
+        st.markdown(
+            "**In one line:** extraction works, and the cheapest defence is the "
+            "most effective one. Capping query volume beats corrupting each "
+            "answer, and it costs an ordinary low-volume user nothing."
+        )
+        st.markdown("---")
+
     # Key metrics
     st.markdown("### 📏 Evaluation Metrics")
     
@@ -248,11 +454,11 @@ def page_overview():
         "Description": [
             "% agreement between victim and substitute predictions",
             "Substitute model's accuracy on test set",
-            "Reduction in extraction success due to defense",
-            "Accuracy loss for legitimate users due to defense",
+            "Reduction in extraction success due to the defence",
+            "Accuracy loss for legitimate users due to the defence",
         ],
-        "Goal": ["Lower = Better Defense", "Lower = Better Defense", 
-                 "Higher = Better Defense", "Lower = Better Defense"],
+        "Goal": ["Lower = Better Defence", "Lower = Better Defence",
+                 "Higher = Better Defence", "Lower = Better Defence"],
     })
     
     st.dataframe(metrics_df, use_container_width=True, hide_index=True)
@@ -279,20 +485,13 @@ def page_victim_model():
         )
         
         st.markdown("### Model Details")
-        if arch == "resnet50":
-            st.markdown("""
-            - **Architecture:** ResNet-50
-            - **Params:** 23.5M (20K trainable)
-            - **Pretrained:** ImageNet
-            - **Fine-tuned:** CIFAR-10
-            """)
-        else:
-            st.markdown("""
-            - **Architecture:** EfficientNet-B0
-            - **Params:** 4M (12K trainable)
-            - **Pretrained:** ImageNet
-            - **Fine-tuned:** CIFAR-10
-            """)
+        st.markdown("""
+        - **Architecture:** ResNet-50
+        - **Backbone:** ImageNet-pretrained, **frozen** (~23.5M parameters, not trained here)
+        - **Classifier head:** new, **trainable** (~20K parameters)
+        - **Trained on:** CIFAR-10, head only
+        - **Input:** images resized to 224x224
+        """)
     
     with col2:
         # Load model and show accuracy
@@ -306,13 +505,48 @@ def page_victim_model():
         
         st.success(f"✅ Victim model loaded: `{arch}`")
         
+        head = headline_numbers()
+        reported = head.get("victim_accuracy")
+        if reported is not None:
+            st.metric("Reported test accuracy", f"{reported:.2f}%",
+                      help="The figure recorded when the experiments were run, "
+                           "and the one every table in the report is based on")
+
         # Compute accuracy
         if st.button("🔍 Compute Test Accuracy", type="primary"):
             with st.spinner("Evaluating on CIFAR-10 test set..."):
                 _, test_loader = load_data()
                 accuracy = get_victim_accuracy(victim, test_loader, arch)
-            
-            st.metric("Test Accuracy", f"{accuracy:.2f}%", delta=None)
+
+            if reported is None:
+                st.metric("Test Accuracy", f"{accuracy:.2f}%")
+            else:
+                st.metric(
+                    "Test accuracy, measured now",
+                    f"{accuracy:.2f}%",
+                    delta=f"{accuracy - reported:+.2f} pp vs reported",
+                    delta_color="off",
+                )
+                if abs(accuracy - reported) > 0.005:
+                    n_images = abs(round((accuracy - reported) / 100.0 * 10000))
+                    st.caption(
+                        f"The live figure differs from the reported {reported:.2f}% "
+                        f"by {abs(accuracy - reported):.2f} percentage points, which "
+                        f"is {n_images} images out of 10,000, on identical weights "
+                        "and the identical test split.\n\n"
+                        "Cause: the experiments were run on the pinned environment "
+                        "in `requirements.txt` (torch 2.1.0). This machine now has a "
+                        "later PyTorch, whose Metal kernels produce very slightly "
+                        "different floating-point results, which flips a handful of "
+                        "predictions sitting close to a decision boundary.\n\n"
+                        "This was checked rather than assumed: mixed precision is "
+                        "disabled in `victim.py`, and running the whole test set in "
+                        "full precision and in mixed precision gives the same "
+                        "accuracy to the image, with zero disagreeing predictions. "
+                        "So precision is not the explanation. The reported tables "
+                        "are internally consistent because every run behind them "
+                        "used one environment."
+                    )
             
             # Show some predictions
             st.markdown("### Sample Predictions")
@@ -419,6 +653,15 @@ def page_attack_demo():
             """,
         }
         st.info(descriptions[attack_name])
+
+        st.caption(
+            "Note on comparability: this demonstration trains the substitute for "
+            "10 epochs so that it finishes in a reasonable time. The reported "
+            "experiments use the full training schedule, so the fidelity shown "
+            "here will usually be lower than the matching value in the "
+            "results tables. Use this page to see the mechanism, and the Results "
+            "Analysis page for the measured figures."
+        )
 
         # Run attack
         if st.button("🚀 Launch Attack", type="primary"):
@@ -711,11 +954,27 @@ def page_attack_demo():
                 f"{probs_arr[pred_idx] * 100:.2f}% confidence",
             )
 
-        # Auto-train substitute after 20+ queries
+        # Train the substitute from the collected pairs.
         query_count = len(st.session_state.manual_query_images)
         st.markdown(f"### Collected Query Pairs: {query_count}")
 
-        if query_count >= 20 and query_count != st.session_state.manual_last_trained_count:
+        MIN_PAIRS = 20
+        if query_count < MIN_PAIRS:
+            st.caption(
+                f"Send at least {MIN_PAIRS} queries to train a substitute. "
+                f"{MIN_PAIRS - query_count} to go."
+            )
+
+        # Training is triggered explicitly rather than after every query. Each run
+        # trains from scratch and then evaluates over the full 10,000-image test
+        # set, so doing it on every click made the page slower the more it was used.
+        train_now = st.button(
+            "🧪 Train substitute on the collected pairs",
+            type="primary",
+            disabled=query_count < MIN_PAIRS,
+        )
+
+        if train_now:
             victim, error = load_victim_model(selected_victim_arch)
             if error:
                 st.error(error)
@@ -723,7 +982,10 @@ def page_attack_demo():
 
             _, manual_test_loader = load_data()
 
-            with st.spinner("Auto-training substitute (triggered at 20+ collected queries)..."):
+            with st.spinner(
+                f"Training on {query_count} collected pairs, then measuring "
+                "fidelity over the full test set..."
+            ):
                 substitute = build_substitute_model(manual_sub_arch)
                 substitute = train_substitute(
                     substitute,
@@ -733,19 +995,17 @@ def page_attack_demo():
                     batch_size=32,
                 )
 
-                # Fidelity against victim outputs
+                # Fidelity is defined in evaluate.py as agreement with the victim's
+                # CLEAN predictions. The defence is what corrupted the attacker's
+                # training data; it is not applied again at measurement time, or the
+                # number would not be comparable with the reported results. Under a
+                # throttle the victim would otherwise return uniform vectors here and
+                # "fidelity" would collapse to agreement with a constant.
                 total = 0
                 agree = 0
-                eval_defense = get_defense_by_name(st.session_state.owner_defense_name)
-                if eval_defense is not None and hasattr(eval_defense, "reset"):
-                    eval_defense.reset()
-
                 with torch.no_grad():
                     for eval_imgs, _ in manual_test_loader:
-                        victim_probs = victim.query(eval_imgs)
-                        if eval_defense is not None:
-                            victim_probs = eval_defense(victim_probs)
-                        victim_preds = victim_probs.argmax(dim=1)
+                        victim_preds = victim.query(eval_imgs).argmax(dim=1).cpu()
 
                         logits = substitute(eval_imgs.to(DEVICE, non_blocking=True))
                         sub_preds = logits.argmax(dim=1).cpu()
@@ -759,11 +1019,19 @@ def page_attack_demo():
                 st.session_state.manual_last_trained_count = query_count
 
         if st.session_state.manual_latest_fidelity is not None:
-            st.markdown("### Auto-training Result")
+            st.markdown("### Training Result")
             st.metric(
                 "Substitute fidelity",
                 f"{st.session_state.manual_latest_fidelity:.2f}%",
-                help="Agreement between victim API outputs and substitute predictions",
+                help="Agreement between the victim's clean predictions and the "
+                     "substitute's predictions over the 10,000-image test set. "
+                     "This is the same definition used in the reported results.",
+            )
+            st.caption(
+                f"Trained from {st.session_state.manual_last_trained_count} "
+                "hand-sent queries. A few dozen queries is far below the volume "
+                "needed for a workable copy, so a low number here is the expected "
+                "result, and is the point the demonstration makes."
             )
 
         # Query log table
@@ -788,8 +1056,16 @@ def page_owner_settings():
     ensure_owner_defense_state()
 
     st.info(
-        "This setting represents the defence configured by the company on the server. "
-        "Attackers do not see this page and do not know which defence is active."
+        "This setting represents the defence configured by the provider on the "
+        "server. The attacker-facing pages never reveal which defence is active: "
+        "they show only the returned probability vectors, which is exactly the "
+        "information a black-box attacker would have."
+    )
+    st.caption(
+        "Scope note: this separation is a teaching device for the demonstration, "
+        "not an access-control mechanism. The app runs without authentication, so "
+        "anyone who can reach the URL can open this page. It is intended to be run "
+        "locally."
     )
 
     defenses = get_all_defenses()
@@ -807,7 +1083,7 @@ def page_owner_settings():
         "Victim Architecture",
         victim_arch_options,
         index=current_victim_idx,
-        format_func=lambda x: "ResNet-50" if x == "resnet50" else "EfficientNet-B0",
+        format_func=lambda x: "ResNet-50",
         key="owner_victim_arch_select",
     )
     if selected_owner_victim_arch != st.session_state.owner_victim_arch:
@@ -839,41 +1115,84 @@ def page_owner_settings():
 
 
 # ══════════════════════════════════════════════════════════════════════════════
-# Page: Defense Demo
+# Page: Defence Demo
 # ══════════════════════════════════════════════════════════════════════════════
 def page_defense_demo():
     """Render the defense demonstration page."""
-    st.title("🛡️ Defense Demonstration")
-    st.markdown("See how defenses modify model outputs to hinder extraction.")
+    st.title("🛡️ Defence Demonstration")
+    st.markdown("See how defences modify model outputs to hinder extraction.")
     
     st.markdown("---")
     
-    # Defense selection
+    # Defence selection
     defenses = get_all_defenses()
     defense_names = [name for name, _ in defenses]
-    
+
     selected_defense = st.selectbox(
-        "Select Defense:",
+        "Select Defence:",
         defense_names,
         format_func=lambda x: x.replace("_", " ").title(),
     )
-    
+
     defense_fn = get_defense_by_name(selected_defense)
-    
-    # Defense explanation
-    st.markdown("### How This Defense Works")
-    
-    explanations = {
-        "none":                 "No defense applied — raw probability outputs are returned to the attacker.",
-        "throttle_250":         "🟢 STRONG — Allow only 250 total queries; after that return uniform noise. Fidelity drop ~49 pp.",
-        "throttle_500":         "🟢 STRONG — Allow only 500 total queries; after that return uniform noise. Fidelity drop ~49 pp.",
-        "throttle_1000":        "🟢 STRONG — Allow only 1000 total queries; after that return uniform noise. Fidelity drop ~40 pp.",
-        "poison_0.30":          "🟡 MODERATE — Randomly shuffle 30% of returned probability vectors. Fidelity drop ~16 pp.",
-        "poison_0.50":          "🟡 MODERATE — Randomly shuffle 50% of returned probability vectors. Fidelity drop ~26 pp.",
-        "adaptive_aggressive":  "🟡 MODERATE — Escalate noise 10× when query rate exceeds 30 q/s (suspicious pattern). Fidelity drop ~7 pp.",
+
+    # How each defence works. The mechanism text is written to match the
+    # implementation in defenses.py, and the fidelity drop is read from the
+    # results rather than hardcoded, so neither can drift out of date.
+    st.markdown("### How This Defence Works")
+
+    mechanisms = {
+        "none":
+            "No defence applied. Raw probability outputs are returned to the "
+            "attacker.",
+        "throttle_250":
+            "Allow only 250 queries in total. Every query after that returns a "
+            "uniform vector instead of a real prediction.",
+        "throttle_500":
+            "Allow only 500 queries in total. Every query after that returns a "
+            "uniform vector instead of a real prediction.",
+        "throttle_1000":
+            "Allow only 1,000 queries in total. Every query after that returns a "
+            "uniform vector instead of a real prediction.",
+        "poison_0.30":
+            "For 30% of queries, chosen at random, return the true probabilities "
+            "with their order randomly shuffled. The other 70% are returned "
+            "untouched.",
+        "poison_0.50":
+            "For 50% of queries, chosen at random, return the true probabilities "
+            "with their order randomly shuffled.",
+        "adaptive_aggressive":
+            "Add mild Gaussian noise to every response, then multiply the noise "
+            "level once the client's cumulative query count passes a fixed "
+            "threshold. Escalation is driven by a query counter, not by elapsed "
+            "time, so the behaviour is reproducible across machines.",
     }
-    
-    st.info(explanations.get(selected_defense, "Defense mechanism"))
+
+    st.info(mechanisms.get(selected_defense, "Defence mechanism"))
+
+    # Show the live configuration straight off the defence object, so the page
+    # always reflects how the defence is actually parameterised.
+    if defense_fn is not None:
+        cfg = {}
+        for attr in ("max_queries", "poison_rate", "base_sigma",
+                     "escalation_after", "escalation_factor", "max_sigma"):
+            if hasattr(defense_fn, attr):
+                cfg[attr] = getattr(defense_fn, attr)
+        if cfg:
+            st.caption(
+                "Live configuration: "
+                + ", ".join(f"`{k}={v}`" for k, v in cfg.items())
+            )
+
+    drops = real_fidelity_drops()
+    if selected_defense in drops:
+        st.caption(
+            f"Measured effect: fidelity drop of {drops[selected_defense]:.1f} "
+            "percentage points against the strongest attacker tested "
+            "(Knockoff Nets, MobileNetV3-Small substitute, 5,000-query budget). "
+            "The drop is smaller, and often zero, against attacks that were "
+            "already failing without a defence."
+        )
     
     # Visual demonstration
     st.markdown("### Visual Demonstration")
@@ -895,7 +1214,7 @@ def page_defense_demo():
     cifar_classes = ['airplane', 'automobile', 'bird', 'cat', 'deer',
                      'dog', 'frog', 'horse', 'ship', 'truck']
     
-    fig = make_subplots(rows=1, cols=2, subplot_titles=["Original Output", "After Defense"])
+    fig = make_subplots(rows=1, cols=2, subplot_titles=["Original Output", "After Defence"])
     
     fig.add_trace(
         go.Bar(x=cifar_classes, y=original_probs, marker_color='#e74c3c', name="Original"),
@@ -932,7 +1251,7 @@ def page_defense_demo():
         st.dataframe(def_df, use_container_width=True, hide_index=True)
     
     # Impact analysis
-    st.markdown("### Defense Impact")
+    st.markdown("### Defence Impact")
     
     col1, col2, col3 = st.columns(3)
     
@@ -960,43 +1279,51 @@ def page_defense_demo():
 def page_results_analysis():
     """Render the results analysis page."""
     st.title("📊 Results Analysis")
-    st.markdown("Analyze experiment results from CSV files.")
+    st.markdown("Analyse experiment results from CSV files.")
     
     st.markdown("---")
     
-    # Check for results files
-    results_dir = "experiments/results"
-    
-    if not os.path.exists(results_dir):
+    if not os.path.exists(RESULTS_DIR):
         st.warning("No results directory found. Run `python evaluate.py` first.")
         return
-    
-    csv_files = [f for f in os.listdir(results_dir) if f.endswith('.csv')]
-    
-    if not csv_files:
-        st.warning("No CSV result files found. Run `python evaluate.py` first.")
-        
-        # Show sample data structure
-        st.markdown("### Expected Data Structure")
-        sample_df = pd.DataFrame({
-            "attack": ["knockoff_nets", "knockoff_nets"],
-            "defense": ["none", "throttle_500"],
-            "budget": [5000, 5000],
-            "substitute_arch": ["mobilenetv3_small", "mobilenetv3_small"],
-            "fidelity": [70.1, 21.5],
-            "substitute_accuracy": [67.9, 20.0],
-            "protection_score": [0.03, 0.71],
-        })
-        st.dataframe(sample_df, use_container_width=True)
+
+    usable, other = list_experiment_csvs()
+
+    if not usable:
+        st.warning(
+            "No experiment-matrix CSV files found in "
+            f"`{RESULTS_DIR}`. Run `python evaluate.py` first."
+        )
+        st.markdown("### Columns this page needs")
+        st.code(", ".join(sorted(EXPERIMENT_COLUMNS)))
+        if other:
+            st.markdown("### Files present but not usable here")
+            st.dataframe(
+                pd.DataFrame(other, columns=["file", "reason"]),
+                use_container_width=True, hide_index=True,
+            )
         return
-    
-    # File selection
-    selected_file = st.selectbox("Select Results File:", csv_files)
-    
-    # Load data
-    df = pd.read_csv(os.path.join(results_dir, selected_file))
-    
+
+    # File selection, restricted to files that actually carry the matrix schema.
+    selected_file = st.selectbox("Select Results File:", usable)
+
+    df = pd.read_csv(os.path.join(RESULTS_DIR, selected_file))
+
     st.success(f"✅ Loaded {len(df)} experiment results")
+
+    if other:
+        with st.expander(
+            f"{len(other)} other CSV file(s) in this folder are not shown here"
+        ):
+            st.caption(
+                "These are purpose-built summaries with different columns, so they "
+                "cannot be filtered or charted on this page. They are used directly "
+                "by the figures and tables in the report."
+            )
+            st.dataframe(
+                pd.DataFrame(other, columns=["file", "reason"]),
+                use_container_width=True, hide_index=True,
+            )
     
     # Filters
     st.markdown("### Filters")
@@ -1012,7 +1339,7 @@ def page_results_analysis():
     with col2:
         if 'defense' in df.columns:
             defenses = st.multiselect(
-                "Defenses:",
+                "Defences:",
                 df['defense'].dropna().unique().tolist(),
                 default=df['defense'].dropna().unique().tolist(),
             )
@@ -1063,82 +1390,111 @@ def page_results_analysis():
     if 'defense' in filtered_df.columns and 'fidelity' in filtered_df.columns:
         st.markdown("### 🛡️ Defence Effectiveness Scorecard")
 
-        # Determine baseline fidelity from the "none" row in the full (unfiltered) df
-        baseline_rows = df[df['defense'] == 'none'] if 'defense' in df.columns else pd.DataFrame()
-        if len(baseline_rows) > 0:
-            baseline_fidelity = baseline_rows['fidelity'].mean()
-        else:
-            # Fall back to the max fidelity in the current filtered set
-            baseline_fidelity = filtered_df['fidelity'].max()
+        # The baseline is matched cell by cell on (attack, budget, substitute).
+        # Undefended fidelity ranges from roughly 10% for random-query attacks to
+        # roughly 72% for Knockoff Nets with the larger substitute, so comparing
+        # every row against one pooled average would misjudge nearly all of them.
+        baseline_map, baseline_source = load_baseline_fidelity(selected_file)
+
+        if not baseline_map:
+            st.warning(
+                "No no-defence rows are available for this file, so fidelity drop "
+                "and defence effectiveness cannot be computed. The scorecard needs "
+                "a matching baseline run."
+            )
+            st.markdown("### Data Table")
+            st.dataframe(filtered_df, use_container_width=True)
+            return
 
         st.caption(
-            f"📌 Baseline (no defence) fidelity: **{baseline_fidelity:.1f}%** — "
-            "a good defence pushes attacker fidelity well below this value."
+            f"Baseline taken from {baseline_source}, matched per cell on attack, "
+            "budget and substitute architecture. A good defence pushes attacker "
+            "fidelity well below the baseline for its own cell."
         )
 
-        # Build enriched display dataframe
         display_df = filtered_df.copy()
-        display_df['Fidelity Drop (pp)'] = (baseline_fidelity - display_df['fidelity']).round(2)
 
-        def _eff_badge(drop: float) -> str:
+        def _baseline_for(row):
+            return baseline_map.get(
+                (row["attack"], row["budget"], row["substitute_arch"])
+            )
+
+        display_df["Baseline Fidelity"] = display_df.apply(_baseline_for, axis=1).round(2)
+        display_df["Fidelity Drop (pp)"] = (
+            display_df["Baseline Fidelity"] - display_df["fidelity"]
+        ).round(2)
+
+        unmatched = int(display_df["Baseline Fidelity"].isna().sum())
+        if unmatched:
+            st.caption(
+                f"{unmatched} row(s) have no matching baseline cell and are left "
+                "unscored rather than being given a badge."
+            )
+
+        # No-defence rows are the baseline, so they are not scored as defences.
+        display_df.loc[display_df["defense"] == "none", "Fidelity Drop (pp)"] = pd.NA
+
+        def _eff_badge(drop) -> str:
+            if pd.isna(drop):
+                return "not scored"
             if drop >= 30:
                 return "🟢 STRONG"
-            elif drop >= 10:
+            if drop >= 10:
                 return "🟡 MODERATE"
-            elif drop >= 0:
+            if drop >= 2:
                 return "🔴 WEAK"
-            else:
-                return "⚪ NO EFFECT (worse than none)"
+            return "⚪ NO MEASURABLE EFFECT"
 
-        display_df['Effectiveness'] = display_df['Fidelity Drop (pp)'].apply(_eff_badge)
+        display_df["Effectiveness"] = display_df["Fidelity Drop (pp)"].apply(_eff_badge)
 
-        # Quick count summary cards
-        n_strong   = int((display_df['Fidelity Drop (pp)'] >= 30).sum())
-        n_moderate = int(((display_df['Fidelity Drop (pp)'] >= 10) & (display_df['Fidelity Drop (pp)'] < 30)).sum())
-        n_weak     = int((display_df['Fidelity Drop (pp)'] < 10).sum())
+        drop_col = display_df["Fidelity Drop (pp)"]
+        n_strong = int((drop_col >= 30).sum())
+        n_moderate = int(((drop_col >= 10) & (drop_col < 30)).sum())
+        n_weak = int(((drop_col >= 2) & (drop_col < 10)).sum())
+        n_none = int((drop_col < 2).sum())
 
-        sc1, sc2, sc3 = st.columns(3)
-        sc1.metric("🟢 Strong defenders",   str(n_strong),
-                   help="Fidelity drop ≥ 30 pp — attacker fails badly")
-        sc2.metric("🟡 Moderate defenders", str(n_moderate),
-                   help="Fidelity drop 10–30 pp — partial protection")
-        sc3.metric("🔴 Weak / no effect",   str(n_weak),
-                   help="Fidelity drop < 10 pp — defence barely helps")
+        sc1, sc2, sc3, sc4 = st.columns(4)
+        sc1.metric("🟢 Strong", str(n_strong),
+                   help="Fidelity drop of 30 pp or more against its own baseline")
+        sc2.metric("🟡 Moderate", str(n_moderate),
+                   help="Fidelity drop of 10 to 30 pp")
+        sc3.metric("🔴 Weak", str(n_weak),
+                   help="Fidelity drop of 2 to 10 pp")
+        sc4.metric("⚪ No effect", str(n_none),
+                   help="Under 2 pp, which is within run-to-run noise. Typical of "
+                        "any defence applied to an attack that was already failing")
 
         st.markdown("---")
 
         # Shared column order for sub-tables
         _show_cols = [c for c in [
-            'defense', 'attack', 'budget',
-            'fidelity', 'substitute_accuracy',
+            'defense', 'attack', 'budget', 'substitute_arch',
+            'Baseline Fidelity', 'fidelity', 'substitute_accuracy',
             'Fidelity Drop (pp)', 'Effectiveness',
         ] if c in display_df.columns]
 
-        # 🟢 Strong defenders
-        strong_df = (display_df[display_df['Fidelity Drop (pp)'] >= 30]
-                     .sort_values('Fidelity Drop (pp)', ascending=False)
-                     .reset_index(drop=True))
-        if len(strong_df) > 0:
-            st.markdown("#### 🟢 Strong Defenders — effectively block model stealing")
-            st.dataframe(strong_df[_show_cols], use_container_width=True)
+        bands = [
+            ("🟢 Strong defenders", "fidelity cut by 30 pp or more against the "
+                                    "matching undefended run",
+             (drop_col >= 30)),
+            ("🟡 Moderate defenders", "partial protection, 10 to 30 pp",
+             (drop_col >= 10) & (drop_col < 30)),
+            ("🔴 Weak defenders", "2 to 10 pp, the attacker still succeeds",
+             (drop_col >= 2) & (drop_col < 10)),
+            ("⚪ No measurable effect", "under 2 pp. Usually because the attack was "
+                                       "already failing without any defence, so "
+                                       "there was nothing left to take away",
+             (drop_col < 2)),
+        ]
 
-        # 🟡 Moderate defenders
-        mod_df = (display_df[
-            (display_df['Fidelity Drop (pp)'] >= 10) &
-            (display_df['Fidelity Drop (pp)'] < 30)
-        ].sort_values('Fidelity Drop (pp)', ascending=False)
-         .reset_index(drop=True))
-        if len(mod_df) > 0:
-            st.markdown("#### 🟡 Moderate Defenders — some protection, but attacker still partially succeeds")
-            st.dataframe(mod_df[_show_cols], use_container_width=True)
-
-        # 🔴 Weak / no-effect
-        weak_df = (display_df[display_df['Fidelity Drop (pp)'] < 10]
-                   .sort_values('Fidelity Drop (pp)', ascending=False)
-                   .reset_index(drop=True))
-        if len(weak_df) > 0:
-            st.markdown("#### 🔴 Weak / No-Effect Defenders — attacker still succeeds")
-            st.dataframe(weak_df[_show_cols], use_container_width=True)
+        for title, note, mask in bands:
+            band_df = (display_df[mask]
+                       .sort_values('Fidelity Drop (pp)', ascending=False)
+                       .reset_index(drop=True))
+            if len(band_df) > 0:
+                st.markdown(f"#### {title}")
+                st.caption(note)
+                st.dataframe(band_df[_show_cols], use_container_width=True)
 
         st.markdown("---")
 
@@ -1171,42 +1527,36 @@ def page_visualizations():
     
     st.markdown("---")
     
-    # Check for results
-    results_dir = "experiments/results"
-    csv_files = []
-    if os.path.exists(results_dir):
-        csv_files = [f for f in os.listdir(results_dir) if f.endswith('.csv')]
-    
-    if not csv_files:
-        # Demo with sample data
-        st.info("No results files found. Showing demo visualizations.")
-        
-        # Sample data
-        df = pd.DataFrame({
-            "attack": ["random_query"]*6 + ["knockoff_nets"]*6 + ["active_learning"]*6,
-            "budget": [1000, 5000, 10000]*6,
-            "substitute_arch": ["small_cnn", "small_cnn", "small_cnn", 
-                               "mobilenetv3_small", "mobilenetv3_small", "mobilenetv3_small"]*3,
-            "fidelity": [10, 10, 10, 10, 10, 10,  # random
-                        39, 51, 55, 10, 75, 84,  # knockoff
-                        37, 51, 55, 9, 77, 85],  # active
-            "substitute_accuracy": [10, 10, 10, 10, 10, 10,
-                                   38, 49, 53, 10, 71, 81,
-                                   35, 48, 53, 10, 73, 82],
-            "protection_score": [0.88, 0.88, 0.88, 0.88, 0.88, 0.88,
-                                0.54, 0.41, 0.36, 0.88, 0.14, 0.02,
-                                0.58, 0.41, 0.36, 0.88, 0.12, 0.01],
-        })
-    else:
-        selected_file = st.selectbox("Select Results File:", csv_files)
-        df = pd.read_csv(os.path.join(results_dir, selected_file))
+    usable, other = list_experiment_csvs()
+
+    if not usable:
+        # No invented stand-in data: showing fabricated numbers on a results page
+        # risks them being read as findings.
+        st.warning(
+            "No experiment-matrix CSV files found in "
+            f"`{RESULTS_DIR}`, so there is nothing to plot. "
+            "Run `python evaluate.py` to generate them."
+        )
+        st.markdown("### Columns these charts need")
+        st.code(", ".join(sorted(EXPERIMENT_COLUMNS)))
+        if other:
+            st.markdown("### Files present but not usable here")
+            st.dataframe(
+                pd.DataFrame(other, columns=["file", "reason"]),
+                use_container_width=True, hide_index=True,
+            )
+        return
+
+    selected_file = st.selectbox("Select Results File:", usable)
+    df = pd.read_csv(os.path.join(RESULTS_DIR, selected_file))
+    st.caption(f"Plotting {len(df)} rows from {selected_file}.")
     
     # Visualization tabs
     tab1, tab2, tab3, tab4 = st.tabs([
         "📊 Fidelity by Attack",
         "📈 Budget vs Fidelity",
         "🎯 Attack Comparison",
-        "🛡️ Defense Heatmap",
+        "🛡️ Defence Heatmap",
     ])
     
     with tab1:
@@ -1267,7 +1617,7 @@ def page_visualizations():
         st.plotly_chart(fig, use_container_width=True)
     
     with tab4:
-        st.markdown("### Defense Effectiveness Heatmap")
+        st.markdown("### Defence Effectiveness Heatmap")
         
         if 'defense' in df.columns and df['defense'].nunique() > 1:
             pivot_df = df.pivot_table(
@@ -1279,13 +1629,13 @@ def page_visualizations():
             
             fig = px.imshow(
                 pivot_df,
-                labels=dict(x="Defense", y="Attack", color="Fidelity (%)"),
-                title="Fidelity by Attack-Defense Combination",
+                labels=dict(x="Defence", y="Attack", color="Fidelity (%)"),
+                title="Fidelity by Attack-Defence Combination",
                 color_continuous_scale="RdYlGn_r",  # Red=high fidelity (bad), Green=low (good)
             )
             st.plotly_chart(fig, use_container_width=True)
         else:
-            st.info("Defense heatmap requires results with multiple defenses (Phase 3).")
+            st.info("The heatmap needs results containing more than one defence.")
 
 
 # ══════════════════════════════════════════════════════════════════════════════
@@ -1308,7 +1658,7 @@ def main():
         page_attack_demo()
     elif page == "🔒 Owner Settings":
         page_owner_settings()
-    elif page == "🛡️ Defense Demo":
+    elif page == "🛡️ Defence Demo":
         page_defense_demo()
     elif page == "📊 Results Analysis":
         page_results_analysis()

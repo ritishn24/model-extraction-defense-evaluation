@@ -1,0 +1,32 @@
+%% Figure 2.2  The black-box threat model
+%% Source for experiments/charts/Black box .png
+%% Render at https://mermaid.live and export as PNG.
+%% -
+%% Reconstructed from the exported PNG (the original source was not retained).
+%% Matches Sections 2.1.2 and 3.2.2: the attacker sends images and receives only
+%% a probability vector; no weights, gradients or internal computations are
+%% reachable. The substitute is then trained on the (image, probability) pairs,
+%% which is the orange return path.
+%% -
+%% Note: avoid HTML entities in labels. Mermaid escapes the ampersand, so
+%% "&#8209;" renders literally as "&-". Plain text with <br/>, <b>, <i> only.
+
+flowchart LR
+
+    ATT["<b>Attacker</b><br/>(sends images)"]
+
+    BOX["<b>BLACK BOX</b><br/>victim model<br/>(weights, gradients,<br/>architecture hidden)"]
+
+    PROB["<b>Probability</b><br/>vector out<br/>(e.g. cat 0.87)"]
+
+    ATT -- "query images" --> BOX
+    BOX -- "soft labels" --> PROB
+    PROB -- "train substitute on (image,<br/>prob) pairs" --> ATT
+
+    classDef party fill:#dce9fb,stroke:#2e5c8a,stroke-width:2px,color:#000
+    classDef box   fill:#3f3f46,stroke:#111111,stroke-width:2px,color:#ffffff
+
+    class ATT,PROB party
+    class BOX box
+
+    linkStyle 2 stroke:#e8820c,stroke-width:3px,color:#e8820c

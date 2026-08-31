@@ -13,8 +13,6 @@ Three effective defenses (weak ones removed after empirical evaluation):
   2. Prediction Poisoning — corrupts a fraction of returned probability vectors
   3. Adaptive Noise      — escalates noise once a query-count threshold is exceeded
 
-Author  : MSc Advanced Computer Science (Data Analytics) Dissertation
-Python  : 3.9.25 (strict – no 3.10+ features)
 """
 
 import logging

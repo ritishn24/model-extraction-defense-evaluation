@@ -1,0 +1,8 @@
+defence,protection_score,top1_utility_cost_pp,vector_L1,vector_KL
+none,0.1696,0.0,0.0,0.0
+adaptive_aggressive,0.2587,0.0,0.131,0.145
+throttle_1000,0.6004,0.0,0.0,0.0
+poison_0.30,0.367,22.32,0.512,2.0
+poison_0.50,0.5632,36.67,0.838,3.262
+throttle_500,0.7743,0.0,0.0,0.0
+throttle_250,0.7752,0.0,0.0,0.0

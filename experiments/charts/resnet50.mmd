@@ -1,0 +1,38 @@
+%% Figure 3.2  The ResNet-50 victim via transfer learning
+%% Source for experiments/charts/resnet50.png
+%% Render at https://mermaid.live and export as PNG.
+%% -
+%% Reconstructed from the exported PNG (the original source was not retained).
+%% Every figure matches the code and Section 3.2.3:
+%%   frozen backbone   victim.py: "for param in model.parameters():
+%%                                    param.requires_grad = False"
+%%   trainable head    victim.py: model.fc = nn.Sequential(nn.Dropout(0.3),
+%%                                    nn.Linear(in_features, num_classes))
+%%   ~23.5M / ~20k     Section 3.2.3: "only around 20,000 of ResNet-50's roughly
+%%                     23.5 million total parameters are updated during training"
+%%   224x224           Section 3.2.3: "All images are resized to 224x224 pixels"
+%% -
+%% Note: avoid HTML entities in labels. Mermaid escapes the ampersand, so
+%% "&#8209;" renders literally as "&-". Plain text with <br/>, <b>, <i> only.
+
+flowchart LR
+
+    IMG["CIFAR-10<br/>image<br/>(resized 224x224)"]
+
+    BACKBONE["<b>Pretrained ResNet-50<br/>backbone</b><br/>(ImageNet weights,<br/>FROZEN)<br/>~23.5M params, not<br/>trained here"]
+
+    HEAD["<b>New classifier head</b><br/>(TRAINABLE, ~20k params)"]
+
+    OUT["10-class<br/>probabilities"]
+
+    IMG --> BACKBONE
+    BACKBONE --> HEAD
+    HEAD --> OUT
+
+    classDef io       fill:#dce9fb,stroke:#2e5c8a,stroke-width:2px,color:#000
+    classDef frozen   fill:#e8e8e8,stroke:#2e5c8a,stroke-width:2px,color:#000
+    classDef trainable fill:#ffe699,stroke:#bf9000,stroke-width:2px,color:#000
+
+    class IMG,OUT io
+    class BACKBONE frozen
+    class HEAD trainable

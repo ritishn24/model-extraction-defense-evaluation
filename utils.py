@@ -11,8 +11,6 @@ Centralises the two cross-cutting concerns that were previously duplicated
   2. Global seeding — deterministic, dissertation-grade reproducibility applied
      to Python ``random``, NumPy, PyTorch, CUDA, and DataLoader workers.
 
-Author  : MSc Advanced Computer Science (Data Analytics) Dissertation
-Python  : 3.9.25 (strict - no 3.10+ features)
 """
 
 import os
@@ -22,7 +20,11 @@ import numpy as np
 import torch
 
 # ── canonical seed ───────────────────────────────────────────
-SEED: int = 42
+# Defaults to 42, the seed used for every result reported in the dissertation.
+# Override with the EXTRACTION_SEED environment variable to repeat the experiment
+# matrix under different seeds for the run-to-run variability check, e.g.
+#     EXTRACTION_SEED=43 python run_seed_check.py
+SEED: int = int(os.environ.get("EXTRACTION_SEED", "42"))
 
 # ── AMP configuration (device-agnostic) ──────────────────────
 # autocast requires a device_type; GradScaler is only meaningful on CUDA.

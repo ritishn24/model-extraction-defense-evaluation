@@ -9,9 +9,6 @@ not used in the single-victim evaluation.)  The attacker interacts with
 the victim *only* through :func:`query_victim`, which returns
 probability vectors — no weights or gradients are ever exposed.
 
-Author  : MSc Advanced Computer Science (Data Analytics) Dissertation
-Python  : 3.9.25 (strict – no 3.10+ features)
-GPU     : RTX 4070 / CUDA 12.1
 """
 
 import logging

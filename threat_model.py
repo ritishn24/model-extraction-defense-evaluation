@@ -7,8 +7,6 @@ Defines attacker capabilities, knowledge levels, query budgets,
 and the query-orchestration logic that enforces the black-box
 constraint throughout every experiment.
 
-Author  : MSc Advanced Computer Science (Data Analytics) Dissertation
-Python  : 3.9.25 (strict – no 3.10+ features)
 """
 
 import logging
