@@ -1,27 +1,9 @@
-# ── Large data & model artifacts (regenerated / auto-downloaded) ──
+# ── Large data & model artefacts (regenerated / auto-downloaded) ──
 # CIFAR-10 auto-downloads via data_loader.py (340MB incl. a >100MB file)
 data/
-# trained .pth checkpoints (225MB) — retrain via victim.py / evaluate.py
+# trained .pth checkpoints (~90MB each) — retrain via victim.py
 models/
 *.pth
-
-# ── Private dissertation writing (keep OFF the public repo) ──
-DISSERTATION_DRAFT.md
-CHAPTER_2_DRAFT.md
-CHAPTER_3_DRAFT.md
-CHAPTER_4_DRAFT.md
-CHAPTER_5_DRAFT.md
-CHAPTER_6_DRAFT.md
-SUPERVISOR_MEETING_CRIB.md
-
-# ── Local junk / scratch ──
-junk/
-Junk/
-.DS_Store
-experiments/_archive_efficientnet/
-experiments/backup_pre_rerun/
-experiments/eval_run.log
-*.log
 
 # ── Byte-compiled / cache ──
 __pycache__/
@@ -36,7 +18,11 @@ venv/
 ENV/
 .env
 
+# ── Logs ──
+*.log
+
 # ── Editor / OS ──
+.DS_Store
 .ipynb_checkpoints
 .python-version
 .spyderproject
@@ -59,34 +45,3 @@ htmlcov/
 coverage.xml
 nosetests.xml
 .hypothesis/
-
-# Report-editing scripts (docx manipulation, not part of the pipeline)
-report_edit_scripts/
-# Word lock/owner files
-~$*.docx
-
-# ── Dissertation document itself (keep OFF the public repo) ──
-*.docx
-~$*
-
-# ── Local-only documentation (kept off the public repo) ──
-PROJECT_DOCUMENTATION.md
-PROVENANCE.md
-
-# ── Private session notes ──
-HANDOFF.md
-
-# ── Review / proofing artefacts ──
-_review.pdf
-_review_pages/
-
-# ── Report screenshots (Appendix C assets; regenerate by running the dashboard) ──
-dashboard_*.png
-
-# ── IDE agent configuration ──
-.kiro/
-
-# ── Superseded figure generators (their outputs are not used in the dissertation) ──
-make_concept_figs.py
-make_pipeline_diagram.py
-make_result_charts.py
