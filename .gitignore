@@ -69,8 +69,9 @@ report_edit_scripts/
 *.docx
 ~$*
 
-# ── Superseded project documentation (replaced by README.md + PROVENANCE.md) ──
+# ── Local-only documentation (kept off the public repo) ──
 PROJECT_DOCUMENTATION.md
+PROVENANCE.md
 
 # ── Private session notes ──
 HANDOFF.md
